@@ -55,6 +55,7 @@ contains
      
      write(error_unit,*)'SVM Kerneal Matrix'
      write(error_unit,*)'# of vectors = ',this%nvecs
+     write(error_unit,*)'# of features= ',this%nfeat
      write(error_unit,*)'# of cached rows = ',this%cache_size
      write(error_unit,*)'Kernel Parameters'
      write(error_unit,*)' type = ',this%ktype,' scale = ',this%kscale

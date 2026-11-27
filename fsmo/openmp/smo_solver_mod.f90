@@ -24,6 +24,12 @@ use svm_timer_mod
       procedure :: calc_gap => smo_solver_calc_gap
       procedure :: output_model_file => smo_solver_output_model_file
    end type
+   
+   TYPE INDEX_PAIR
+     REAL(KIND=REAL64) :: GV
+     INTEGER :: IV
+   END TYPE
+   
 contains
    subroutine smo_solver_final(this)
       implicit none
@@ -59,6 +65,7 @@ contains
       call this%kmat_timer%clear() 
       call this%grad_timer%clear()
       call train_timer%clear()
+!$OMP PARALLEL DO PRIVATE(I)
       do i = 1, this%nvecs
          this%alf(i) = 0.d0
          this%grad(i) = data%y(i)
@@ -167,6 +174,7 @@ contains
       ntn = 0
       nfn = 0
       open (unit=outp2, file=options%output_file, action='write', status='new', iostat=io, access='STREAM')
+!$omp parallel do private(i,fx) reduction(+:ntp) reduction(+:nfp) reduction(+:ntn) reduction(+:nfn)
       do i = 1, this%nvecs
          fx = this%y(i) - this%grad(i) - this%bias
          if (fx > 0) then
@@ -217,11 +225,8 @@ contains
          end if
       end do
       call this%fstep_timer%stop()
-!            write(error_unit,*)'imax =',imax,' imin =',imin
-!            write(error_unit,*)'gmax =',gmax,' gmin =',gmin
       if ( (imax /= -1) .and. (imin /= -1) .and. (imax /= imin)) then
          if (dabs(gmax - gmin) > this%eps) then
-!           write(error_unit,*)' take step',imax,' ',imin,' ',gmax,' ',gmin
             r = this%take_step(imax, imin)
          else
             write(error_unit,*)' gradients are equal'
@@ -231,7 +236,6 @@ contains
          write(error_unit,*)' no feasible step found'
          r = -1
       end if
-!      write(error_unit,*)' return ',r
    end function
 
    integer function smo_solver_take_step(this, imax, imin) result(r)
@@ -262,16 +266,12 @@ contains
          L = dmax1(0.0d0, gam)
          H = dmin1(this%cost, (gam + this%cost))
       end if
-!      write(error_unit,*)'L =',L,' H = ',H
       qc = dmax1( (qmax(imax) + qmin(imin) - qmax(imin) - qmax(imin)), tau)
       da2 = this%y(imin) * ( this%grad(imin) - this%grad(imax) ) / qc
-!      write(error_unit,*)'da2 = ',da2,' a2_0= ',a2
       a2 = a2 + da2
       a2 = dmin1(dmax1(a2, L), H)
-!      write(error_unit,*)'a2 end = ',a2
       da2 = ds * ( aj - a2 )
       a1 = a1 + da2
-!      write(error_unit,*)'a1 end = ',a1
       if (a1 > tau) then
          if (a1 < (this%cost - tau)) then
             st1 = 0
@@ -285,8 +285,6 @@ contains
          a2 = gam
          st1 = -1
       end if
-!      write(error_unit,*)'a1 end = ',a1,' ',ai
-!      write(error_unit,*)'a2 end = ',a2,' ',aj
       if (a2 > tau) then
          if (a2 < (this%cost - tau)) then
             st2 = 0
@@ -306,13 +304,13 @@ contains
          call this%grad_timer%start()
          da1 = this%y(imax)*(a1 - ai)
          da2 = this%y(imin)*(a2 - aj)
+!$OMP PARALLEL DO PRIVATE(I) SCHEDULE(STATIC,1000)
          do i = 1, this%nvecs
             this%grad(i) = this%grad(i) - (da1*qmax(i) + da2*qmin(i))
          end do
          call this%grad_timer%stop()
          r = 0
       else
-!        write(error_unit,*)a2,' ',aj,' ',a1,' ',ai,' ',st1,' ',st2
          r = -1
       end if
    end function
@@ -328,11 +326,13 @@ contains
       bsum = 0.0d0
       nsum = 0
       csum = 0.0d0
+!$omp parallel do private(i) reduction(+:asum) reduction(+:fsum)
       do i = 1, this%nvecs
          asum = asum + this%alf(i)
          fsum = fsum + this%alf(i)*this%grad(i)*this%y(i)
       end do
       fsum = (fsum + asum)*0.5d0
+!$OMP parallel do private(i) reduction(+:bsum) reduction(+:nsum)
       do i = 1, this%nvecs
          if (this%stat(i) == 0) then
             bsum = bsum + this%grad(i)
@@ -343,6 +343,7 @@ contains
       if (nsum /= 0) then
          bsum = bsum/nsum
       end if
+!$OMP parallel do private(i) reduction(+:csum)
       do i = 1, this%nvecs
          csum = csum + dmax1(0.0d0, this%y(i)*(this%grad(i) + bsum))
       end do
@@ -354,4 +355,20 @@ contains
       this%bias = bsum
       call this%gap_timer%stop()
    end function
+
+   subroutine MAX_INDEX_PAIR(P1,P2)
+      TYPE(INDEX_PAIR) :: P1,P2
+      IF ( P2%GV > P1%GV) THEN
+           P1%GV = P2%GV
+           P1%IV = P2%IV
+      END IF
+   END SUBROUTINE
+   subroutine MIN_INDEX_PAIR(P1,P2)
+      TYPE(INDEX_PAIR) :: P1,P2
+      IF ( P2%GV < P1%GV) THEN
+           P1%GV = P2%GV
+           P1%IV = P2%IV
+      END IF
+   END SUBROUTINE
+
 end module

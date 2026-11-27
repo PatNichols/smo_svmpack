@@ -31,8 +31,9 @@ contains
      class(svm_data_t) :: this
      character(len=*),intent(in) :: inp_name
      integer,parameter :: inp = 43    
-     open(unit=inp,file=inp_name,status='old',action='read',ACCESS='STREAM')
-     
+     integer :: i,j 
+
+     open(unit=inp,file=inp_name,status='old',action='read',ACCESS='STREAM')     
      if (allocated(this%vecs) .eqv. .true.) deallocate(this%vecs)
      if (allocated(this%y) .eqv. .true.) deallocate(this%y)
      read(inp)this%nvecs
@@ -40,7 +41,11 @@ contains
      allocate(this%y(this%nvecs))
      allocate(this%vecs(this%nfeat,this%nvecs))
      read(inp)this%y
-     read(inp)this%vecs
+     do i=1,this%nvecs
+        do j=1,this%nfeat
+          read(inp)this%vecs(j,i)
+        end do
+     end do
      close(inp)
    end subroutine
    
@@ -48,12 +53,18 @@ contains
      implicit none
      class(svm_data_t),intent(in) :: this
      character(len=*),intent(in) :: outp_name
-     integer,parameter :: outp = 44  
+     integer,parameter :: outp = 44 
+     integer :: i,j 
+     
      open(unit=outp,file=outp_name,action='write',access='STREAM')
      write(outp)this%nvecs
      write(outp)this%nfeat
      write(outp)this%y
-     write(outp)this%vecs
+     do i=1,this%nvecs
+        do j=1,this%nfeat
+          write(outp)this%vecs(j,i)
+        end do
+     end do
      close(outp)
    end subroutine
   
@@ -65,7 +76,7 @@ contains
      character(len=65536) :: linestr
      character(len=:),dimension(:),allocatable :: tokens
      character(len=*),parameter :: delims =' :\n\t'
-     integer :: i,j,nfmax,ix,ntokens,io,nf
+     integer :: i,j,nfmax,ix,ntokens,io,nf,nfx
                
      open(unit=inp,file=inp_name,status='old',action='read')
      this%nvecs = 0
@@ -89,11 +100,14 @@ contains
             stop
         end if
         this%nvecs = this%nvecs + 1
-        nfmax = max(nfmax,ntokens) 
+        if ( ntokens > 1 ) then
+          read(tokens(ntokens-1),*)nfx
+          nfmax = max(nfmax,nfx) 
+!          write(error_unit,*)this%nvecs,' ',nfx
+        end if
         deallocate(tokens)
      end do
      rewind(inp)
-     nfmax = (nfmax-1)/2   
      if ( nfmax == 0) then
         write(error_unit,*)'No vectors found in libsvm file!\n'
         stop
@@ -116,11 +130,11 @@ contains
         end if          
         ntokens = tokenize_string(linestr,delims,tokens)
         nf = (ntokens-1)/2
-        write(error_unit,*)'vec = ',i,' ',tokens(1)
+!        write(error_unit,*)'vec = ',i,' ',tokens(1)
         read(tokens(1),*)this%y(i)
-        write(error_unit,*)'label = ',this%y(i)
+!        write(error_unit,*)'label = ',this%y(i)
         do j=2,ntokens,2
-           write(error_unit,*)i,' ',j/2,' ',trim(tokens(j)),' ',trim(tokens(j+1))
+!           write(error_unit,*)i,' ',j/2,' ',trim(tokens(j)),' ',trim(tokens(j+1))
            read(tokens(j),*)ix
            read(tokens(j+1),*)this%vecs(ix,i)
         end do               
@@ -137,11 +151,11 @@ contains
      write(error_unit,*)'svm write ',this%nvecs,' ',this%nfeat
      do i=1,this%nvecs
         write(outp,'(d20.10)',advance='no')this%y(i)
-        write(error_unit,'(d20.10)',advance='no')this%y(i)
+ !       write(error_unit,'(d20.10)',advance='no')this%y(i)
         do j=1,this%nfeat
            if ( dabs(this%vecs(j,i)) > 1.d-12) then
               write(outp,'(1x,i12,a1,d20.10)',advance='no')j,':',this%vecs(j,i)
-              write(error_unit,'(1x,i12,a1,d20.10)',advance='no')j,':',this%vecs(j,i)
+ !             write(error_unit,'(1x,i12,a1,d20.10)',advance='no')j,':',this%vecs(j,i)
            end if
         end do
         write(outp,*)' '

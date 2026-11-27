@@ -76,7 +76,7 @@ contains
      character(len=65536) :: linestr
      character(len=:),dimension(:),allocatable :: tokens
      character(len=*),parameter :: delims =' :\n\t'
-     integer :: i,j,nfmax,ix,ntokens,io,nf
+     integer :: i,j,nfmax,ix,ntokens,io,nf,nfx
                
      open(unit=inp,file=inp_name,status='old',action='read')
      this%nvecs = 0
@@ -100,11 +100,14 @@ contains
             stop
         end if
         this%nvecs = this%nvecs + 1
-        nfmax = max(nfmax,ntokens) 
+        if ( ntokens > 1 ) then
+          read(tokens(ntokens-1),*)nfx
+          nfmax = max(nfmax,nfx) 
+          write(error_unit,*)this%nvecs,' ',nfx
+        end if
         deallocate(tokens)
      end do
      rewind(inp)
-     nfmax = (nfmax-1)/2   
      if ( nfmax == 0) then
         write(error_unit,*)'No vectors found in libsvm file!\n'
         stop

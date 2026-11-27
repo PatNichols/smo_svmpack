@@ -24,6 +24,12 @@ use svm_timer_mod
       procedure :: calc_gap => smo_solver_calc_gap
       procedure :: output_model_file => smo_solver_output_model_file
    end type
+   
+   TYPE INDEX_PAIR
+     REAL(KIND=REAL64) :: GV
+     INTEGER :: IV
+   END TYPE
+   
 contains
    subroutine smo_solver_final(this)
       implicit none
@@ -59,6 +65,7 @@ contains
       call this%kmat_timer%clear() 
       call this%grad_timer%clear()
       call train_timer%clear()
+!$OMP PARALLEL DO PRIVATE(I)
       do i = 1, this%nvecs
          this%alf(i) = 0.d0
          this%grad(i) = data%y(i)
@@ -94,9 +101,11 @@ contains
          write (output_unit, *) 'bias      = ', this%bias
          fold = fun
          if (r /= 0) then
+            write(error_unit,*)'no more feasible steps'
             exit
          end if
          if (dabs(this%del_gap) < this%eps) then
+            write(error_unit,*)'gap is within tolerance'  
             r = 1
             exit
          end if
@@ -104,7 +113,7 @@ contains
       call train_timer%stop()
       write (output_unit, *) "train     time = ", train_timer%acc
       write (output_unit, *) "grad      time = ", this%grad_timer%acc
-      write (output_unit, *) "grad      time = ", this%kmat_timer%acc
+      write (output_unit, *) "k matrix  time = ", this%kmat_timer%acc
       write (output_unit, *) "find_step time = ", this%fstep_timer%acc
       write (output_unit, *) "take_step time = ", this%tstep_timer%acc
       write (output_unit, *) "gap       time = ", this%gap_timer%acc
@@ -160,9 +169,14 @@ contains
          end if
       end do
       close (outp)
+      nfp = 0
+      ntp = 0
+      ntn = 0
+      nfn = 0
       open (unit=outp2, file=options%output_file, action='write', status='new', iostat=io, access='STREAM')
+!$omp parallel for private(i,fx) reduction(+:ntp) reduction(+:nfp) reduction(+:ntn) reduction(+:nfn)
       do i = 1, this%nvecs
-         fx = (this%grad(i) + this%bias)*this%y(i)
+         fx = this%y(i) - this%grad(i) - this%bias
          if (fx > 0) then
             if (this%y(i) >= 0.0d0) then
                ntp = ntp + 1
@@ -197,12 +211,13 @@ contains
       do i = 1, this%nvecs
          ys = this%y(i)*this%stat(i)
          gx = this%grad(i)
-         if (ys > 0.0d0) then
+         if (ys >= 0.0d0) then
             if (gx < gmin) then
                gmin = gx
                imin = i
             end if
-         else
+         end if
+         if ( ys <= 0.0d0) then
             if (gx > gmax) then
                gmax = gx
                imax = i
@@ -210,11 +225,8 @@ contains
          end if
       end do
       call this%fstep_timer%stop()
-            write(error_unit,*)'imax =',imax,' imin =',imin
-            write(error_unit,*)'gmax =',gmax,' gmin =',gmin
       if ( (imax /= -1) .and. (imin /= -1) .and. (imax /= imin)) then
          if (dabs(gmax - gmin) > this%eps) then
-            write(error_unit,*)' take step'
             r = this%take_step(imax, imin)
          else
             write(error_unit,*)' gradients are equal'
@@ -224,7 +236,6 @@ contains
          write(error_unit,*)' no feasible step found'
          r = -1
       end if
-      write(error_unit,*)' return ',r
    end function
 
    integer function smo_solver_take_step(this, imax, imin) result(r)
@@ -244,11 +255,11 @@ contains
       call this%tstep_timer%start()
       ds = this%y(imax)*this%y(imin)
       a1 = this%alf(imax)
-      a2 = this%alf(imin)
       ai = a1
+      a2 = this%alf(imin)
       aj = a2
       gam = a2 + ds*a1
-      if (ds >= 0.0) then
+      if (ds > 0.0) then
          L = dmax1(0.0d0, (gam - this%cost))
          H = dmin1(this%cost, gam)
       else
@@ -256,9 +267,11 @@ contains
          H = dmin1(this%cost, (gam + this%cost))
       end if
       qc = dmax1( (qmax(imax) + qmin(imin) - qmax(imin) - qmax(imin)), tau)
-      a2 = a2 + (((this%grad(imax) - this%grad(imin))*this%y(imin))/qc)
+      da2 = this%y(imin) * ( this%grad(imin) - this%grad(imax) ) / qc
+      a2 = a2 + da2
       a2 = dmin1(dmax1(a2, L), H)
-      a1 = a1 + ds*(aj - a2)
+      da2 = ds * ( aj - a2 )
+      a1 = a1 + da2
       if (a1 > tau) then
          if (a1 < (this%cost - tau)) then
             st1 = 0
@@ -291,10 +304,12 @@ contains
          call this%grad_timer%start()
          da1 = this%y(imax)*(a1 - ai)
          da2 = this%y(imin)*(a2 - aj)
+!$OMP PARALLEL DO PRIVATE(I)
          do i = 1, this%nvecs
             this%grad(i) = this%grad(i) - (da1*qmax(i) + da2*qmin(i))
          end do
          call this%grad_timer%stop()
+         r = 0
       else
          r = -1
       end if
@@ -311,11 +326,13 @@ contains
       bsum = 0.0d0
       nsum = 0
       csum = 0.0d0
+!$omp parallel do private(i) reduction(+:asum) reduction(+:fsum)
       do i = 1, this%nvecs
          asum = asum + this%alf(i)
          fsum = fsum + this%alf(i)*this%grad(i)*this%y(i)
       end do
       fsum = (fsum + asum)*0.5d0
+!$OMP parallel do private(i) reduction(+:bsum) reduction(+:nsum)
       do i = 1, this%nvecs
          if (this%stat(i) == 0) then
             bsum = bsum + this%grad(i)
@@ -326,6 +343,7 @@ contains
       if (nsum /= 0) then
          bsum = bsum/nsum
       end if
+!$OMP parallel do private reduction(+:csum)
       do i = 1, this%nvecs
          csum = csum + dmax1(0.0d0, this%y(i)*(this%grad(i) + bsum))
       end do
@@ -337,4 +355,20 @@ contains
       this%bias = bsum
       call this%gap_timer%stop()
    end function
+
+   subroutine MAX_INDEX_PAIR(P1,P2)
+      TYPE(INDEX_PAIR) :: P1,P2
+      IF ( P2%GV > P1%GV) THEN
+           P1%GV = P2%GV
+           P1%IV = P2%IV
+      END IF
+   END SUBROUTINE
+   subroutine MIN_INDEX_PAIR(P1,P2)
+      TYPE(INDEX_PAIR) :: P1,P2
+      IF ( P2%GV < P1%GV) THEN
+           P1%GV = P2%GV
+           P1%IV = P2%IV
+      END IF
+   END SUBROUTINE
+
 end module

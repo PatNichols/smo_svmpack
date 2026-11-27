@@ -1,5 +1,5 @@
-
-FFLAGS='-g'
+F90=ifx
+FFLAGS=-O2 -qopenmp
 
 all:
 	${F90} -c ${FFLAGS} svm_utils_mod.f90

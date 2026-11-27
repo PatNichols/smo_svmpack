@@ -5,16 +5,16 @@ contains
       implicit none
       integer,intent(in) :: nfp,ntp,ntn,nfn
       integer :: err,ntot
-      real(kind=8) :: acc,tpr,tnr,ppv,npv,fscore
+      real(kind=real64) :: acc,tpr,tnr,ppv,npv,fscore
 
       err = nfp + nfn
-      ntot = real(err+ntp+ntn,kind=8)
-      acc = err/ntot
-      tpr = real(ntp,8)/real(ntp+nfn,kind=8)
-      tnr = real(ntn,8)/real(ntn+nfp,kind=8)
-      ppv = real(ntp)/real(ntp+nfp,kind=8)
-      npv = real(ntn)/real(ntn+nfn,kind=8)
-      fscore = real(ntp+ntp,kind=8)/real(ntp+ntp+nfp+nfn,kind=8)
+      ntot = real(err+ntp+ntn,kind=real64)
+      acc = 1.0 - (real(err,kind=real64)/real(ntot,kind=real64))
+      tpr = real(ntp,8)/real(ntp+nfn,kind=real64)
+      tnr = real(ntn,8)/real(ntn+nfp,kind=real64)
+      ppv = real(ntp)/real(ntp+nfp,kind=real64)
+      npv = real(ntn)/real(ntn+nfn,kind=real64)
+      fscore = real(ntp+ntp,kind=real64)/real(ntp+ntp+nfp+nfn,kind=real64)
       write(output_unit,*)'# of predictions = ',ntot
       write(output_unit,*)'# of errors      = ',err
       write(output_unit,*)'accuracy         = ',acc
@@ -80,7 +80,7 @@ contains
       character(len=*), intent(in) :: str
       character(len=*), intent(in) :: delims
       character(len=:), dimension(:), allocatable :: tokens
-      integer :: slen, pos, new, maxlen, i
+      integer :: slen, pos, new, maxlen
 
       if (allocated(tokens)) then
          deallocate (tokens)
@@ -122,38 +122,12 @@ contains
          nt = nt + 1
          if (new == 0) then
             tokens(nt) = trim(str(pos:slen))
-!            write(output_unit,*)'final token = ',tokens(nt),' from ',trim(str(pos:slen))
-!            write(output_unit,*)'# of tokens = ',nt,' pos = ',pos,' slen = ',slen
             return
          else
-            tokens(nt) = trim(str(pos:(pos + new - 1)))
+            tokens(nt) = trim(str(pos:(pos + new - 2)))
             pos = pos + new
          end if
          if (pos > slen) exit
       end do
    end function tokenize_string
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!1
-!!! cut off beginning and ending space from a string
-!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!   
-   subroutine scut_line(str, ostr)
-      implicit none
-      character(len=*), intent(in) :: str
-      character(len=255), intent(out) :: ostr
-      character :: nl = new_line('a')
-      integer :: s, sz, i
-
-      s = 1 
-      sz = len_trim(str)
-      do i=1,sz
-         if ( str(i:i) /= ' ') then
-            exit
-         end if
-         s = s + 1
-      end do
-      if ( str(sz:sz) == nl) then
-         sz = sz - 1
-      end if
-      ostr = repeat(' ',len(ostr))
-      ostr(1:sz-s-1) = str(s:sz)
-   end subroutine scut_line
 end module

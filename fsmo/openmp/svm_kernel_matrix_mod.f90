@@ -43,7 +43,7 @@ contains
      this%nvecs = data%nvecs
      this%nfeat = data%nfeat
      this%vecs => data%vecs(1:this%nfeat,1:this%nvecs)
-     if ( opts%kernel_cache_rows > 1) then
+     if ( opts%kernel_cache_rows > 2) then
         this%cache_size = opts%kernel_cache_rows
      else
 	this%cache_size = this%nvecs / 6
@@ -55,6 +55,7 @@ contains
      
      write(error_unit,*)'SVM Kerneal Matrix'
      write(error_unit,*)'# of vectors = ',this%nvecs
+     write(error_unit,*)'# of features= ',this%nfeat
      write(error_unit,*)'# of cached rows = ',this%cache_size
      write(error_unit,*)'Kernel Parameters'
      write(error_unit,*)' type = ',this%ktype,' scale = ',this%kscale
@@ -67,6 +68,7 @@ contains
            this%scale(i) = 1.0d0
         end do
      else
+!$omp parallel do private(i,j,sum)
          do i=1,this%nvecs
                sum = 0.0d0
                do j=1,this%nfeat
@@ -107,6 +109,7 @@ contains
                 end do
          end select
      end if
+!$omp parallel do private(i)
      do i=1,this%cache_size
         this%indx(i) = -1
      end do     
@@ -135,6 +138,7 @@ contains
      real(kind=8) :: sum,t,scal_x
           
      im = -1
+!$omp parallel do private(i) reduction(max:im) 
      do i=1,this%cache_size
         if ( this%indx(i) == ix) then
            im = i
@@ -145,9 +149,10 @@ contains
      else
          row => this%rows(1:this%nvecs,this%last)
          this%last = this%last + 1
-         this%last = mod(this%last,this%cache_size) + 1
+         if ( this%last > this%cache_size) this%last = 1
          scal_x = this%scale(ix)
          if ( this%ktype /= 2) then
+!$omp parallel do private(i,j,sum) schedule(static,100)
             do i=1,this%nvecs
                sum = 0.0d0
                do j=1,this%nfeat
@@ -156,6 +161,7 @@ contains
                row(i) = sum * this%c1 + this%c2
             end do
          else
+!$omp parallel do private(i,sum) schedule(static)
             do i=1,this%nvecs
                sum = 0.0d0
                do j=1,this%nfeat
@@ -168,18 +174,22 @@ contains
          end if
          select case (this%ktype)
          case (0)
+!$omp parallel do private(i) 
          	do i=1,this%nvecs
          	   row(i) = row(i) * this%scale(i) * scal_x
          	end do
          case (1)
+!$omp parallel do private(i) 
          	do i=1,this%nvecs
          	   row(i) = (row(i) ** this%kpow) * this%scale(i) * scal_x
          	end do
          case (2)
+!$omp parallel do private(i)
          	do i=1,this%nvecs
          	   row(i) = dexp(row(i))
          	end do         
          case (3)
+!$omp parallel do private(i) 
                 do i=1,this%nvecs
                    row(i) = datanh(row(i)) * this%scale(i) * scal_x
                 end do

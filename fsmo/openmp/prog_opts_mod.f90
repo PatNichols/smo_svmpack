@@ -428,7 +428,7 @@ contains
          write(error_unit,*)inp_name,' does not exist'
          stop -1
       end if
-      open (unit=inp, file='opts.in', action='read', status='old')
+      open (unit=inp, file=inp_name, action='read', status='old')
       do
          des = ' '
          r = process_input(inp, des, tokens, nt)
